@@ -45,10 +45,10 @@ The webhook accepts external POST requests. Keep the endpoint behind HTTPS and r
 
 ## Remote settings
 
-Tracker beta 3 adds optional signed controls over the same HTTPS webhook. Older firmware and unpaired devices continue to send telemetry with controls unavailable.
+Tracker beta 4 supports optional signed controls over the same HTTPS webhook. Older firmware and unpaired devices continue to send telemetry with controls unavailable.
 
 1. After upgrading the integration, open **Settings → Devices & services → ESPNetLink Tracker → Configure** for the vehicle. Copy its 130-character public key.
-2. On the beta 3 device, enable Vehicle Tracking and paste the key into **Settings → Vehicle Tracking → HA public key** over a trusted local connection. Keep the existing HTTPS URL, client certificate and webhook settings. Submit and reboot once.
+2. On the device, enable Vehicle Tracking and paste the key into **Settings → Vehicle Tracking → HA public key** over a trusted local connection. Keep the existing HTTPS URL, client certificate and webhook settings. Submit and reboot once.
 3. Wait for the first paired report. Try a small change. **Configuration pending** stays on until a report confirms the requested revision and policy. Check **Reported tracking mode**, **Applied revision** and **Last configuration applied**. That timestamp records receipt of the acknowledgement.
 
 The controls show requested settings. HA saves pending changes across reloads and restarts and sends the latest policy in the next check-in response. An update prompts a follow-up report before automatic sleep. A sleeping or disconnected tracker cannot respond immediately, even for Recovery. Keep an eye on **Last seen**.
@@ -59,7 +59,7 @@ The controls show requested settings. HA saves pending changes across reloads an
 | Normal | 30 min | 60 / 30 / 15 s | On |
 | Battery saver | 6 h | 60 / 60 / 60 s | On |
 | Armed | 15 min | 15 / 15 / 15 s | On |
-| Recovery | 15 s | 5 / 5 / 5 s | Off |
+| Recovery (beta 4) | 30 s | 30 / 30 / 30 s | Off |
 | Maintenance | 60 s | 60 / 60 / 60 s | Off |
 
 Normal, Battery saver and Armed enable bump wake and preserve sensitivity, stationary timeout and speed thresholds. Edit a switch or tracking number to customize the base policy. Set higher-speed intervals equal to or shorter than lower-speed intervals. Thresholds use the device’s speed units. Re-select Custom to restore the last custom settings when available.
@@ -69,6 +69,22 @@ Recovery lasts four hours by default. Set **Recovery duration** to 1–1440 minu
 The integration stores a per-vehicle signing key and pending policy in private HA storage. Protect backups. Only copy the public key to the tracker. Removing the entry deletes the key and pending state. Recreating it requires pairing again. Once applied, the signed policy takes precedence over the corresponding local fields. Clear the device public key and reboot to return to local settings. Pairing again with the same key may restore the previous policy.
 
 The [firmware protocol](https://github.com/afield0/espnetlink-fw/blob/main/components/ha_webhooks/REMOTE.md) signs responses for a specific device and check-in. Keep HTTPS and client authentication at the edge to protect incoming reports and acknowledgements. The controls cannot change network settings, credentials or firmware.
+
+## Offline tracking
+
+Upgrade HA before the tracker. Beta 3 devices keep existing controls and their original Recovery cadence. The following three controls become available after a paired beta 4 check-in. The existing signing key remains valid.
+
+| Control | Default | Effect |
+| --- | --- | --- |
+| Extra parked time for GPS or delivery | 2 min | Time allowed for GPS or delivery after the stationary timeout |
+| First offline retry | 15 min | Sleep after an unsuccessful parked wake |
+| Maximum offline retry | 120 min | Cap as delays double with successive misses |
+
+Keep automatic sleep and wake on bump enabled for parked battery protection and early motion wake. Recovery, Maintenance and an awake hold can defer sleep. HA may show **overdue** during an outage. It cannot know the exact retry time when no report arrived. Control changes wait for a successful check-in.
+
+**Last offline route** shows the point count of the last recovered batch. Its `points` attribute contains up to 32 UTC timestamps and decimal latitude and longitude pairs. The integration fires `espnetlink_offline_route` with `device_id` and `points` when a different batch arrives. Use that event to archive routes. Recovered points never replace the current GPS fix, change zone state or create trips.
+
+The tracker samples roughly once per minute during failed delivery and keeps the final available fix before offline sleep. GPS must have a valid fix and date. The buffer survives deep sleep but can be lost on reset or power loss. The HA observation cache retains the latest batch across restart. Treat entity attributes, event consumers and backups as private location data.
 
 ## Automations
 

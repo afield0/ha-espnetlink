@@ -16,6 +16,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         [
             Reading(entry.runtime_data, *spec)
             for spec in (
+                ("trail", "Last offline route", None),
                 ("applied", "Last configuration applied", Class.TIMESTAMP),
                 ("reported_mode", "Reported tracking mode", Class.ENUM, None, MODES),
                 ("revision", "Applied revision", None),
@@ -55,10 +56,20 @@ class Reading(VehicleEntity, SensorEntity):
         self._attr_native_unit_of_measurement = unit
         self._attr_options = options
 
+    _unrecorded_attributes = frozenset({"points"})
+
+    @property
+    def extra_state_attributes(self):
+        if self.key == "trail":
+            return {"points": self.coordinator.data.get("trail", [])}
+        return None
+
     @property
     def native_value(self):
         data = self.coordinator.data
         remote = self.coordinator.remote
+        if self.key == "trail":
+            return len(data.get("trail", []))
         if self.key == "applied":
             applied = remote.state.get("applied")
             return datetime.fromisoformat(applied) if applied else None

@@ -2,7 +2,7 @@
 
 from homeassistant.components.number import NumberEntity, NumberMode
 from .controls import Control
-from .remote import LIMITS
+from .remote import LIMITS, OFFLINE
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -18,6 +18,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 ("medium_seconds", "Medium reporting interval", "s"),
                 ("high_speed", "High speed threshold", None),
                 ("high_seconds", "High reporting interval", "s"),
+                ("offline_minutes", "Extra parked time for GPS or delivery", "min"),
+                ("first_retry_minutes", "First offline retry", "min"),
+                ("max_retry_minutes", "Maximum offline retry", "min"),
                 ("recovery_minutes", "Recovery duration", "min"),
             )
         ]
@@ -32,6 +35,12 @@ class Setting(Control, NumberEntity):
         super().__init__(vehicle, key, name)
         self._attr_native_min_value, self._attr_native_max_value = LIMITS[key]
         self.unit = unit
+
+    @property
+    def available(self):
+        return super().available and (
+            self.key not in OFFLINE or self.key in self.remote.reported
+        )
 
     @property
     def native_unit_of_measurement(self):

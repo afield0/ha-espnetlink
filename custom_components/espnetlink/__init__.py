@@ -108,13 +108,22 @@ class Vehicle(DataUpdateCoordinator):
         reply = await self.remote.receive(payload["status"].get("rc"), now)
         if not self.active:
             return web.Response(status=503)
+        recovered = "trail" in report and self.data.get("trail") != report["trail"]
         data, wake = merge(self.data, report, now)
         if self.remote.reported:
             data["remote_policy"] = self.remote.reported
             data["key_id"] = self.remote.key_id
         self.async_set_updated_data(data)
         self.schedule()
-        self.store.async_delay_save(lambda: data, 2)
+        if recovered:
+            # Persist the batch before allowing the device to clear RTC memory.
+            await self.store.async_save(data)
+            hass.bus.async_fire(
+                "espnetlink_offline_route",
+                {"device_id": entry.data["device_id"], "points": data["trail"]},
+            )
+        else:
+            self.store.async_delay_save(lambda: data, 2)
         if wake:
             hass.bus.async_fire(
                 f"{DOMAIN}_wake", {"device_id": entry.data["device_id"], "reason": wake}

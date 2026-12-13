@@ -82,3 +82,22 @@ async def test_reject_invalid(paired):
         assert tracker.reported is None
     with pytest.raises(HomeAssistantError):
         await tracker.queue("hold", 1)
+
+
+@pytest.mark.asyncio
+async def test_offline_settings(paired):
+    tracker, rc = paired
+    with pytest.raises(HomeAssistantError):
+        await tracker.queue("offline_minutes", 2)
+    await tracker.receive([*rc, 2, 15, 120], dt_util.utcnow())
+    for key, value in [
+        ("max_retry_minutes", 10),
+        ("first_retry_minutes", 1441),
+        ("offline_minutes", 0),
+    ]:
+        with pytest.raises(HomeAssistantError):
+            await tracker.queue(key, value)
+    await tracker.queue("first_retry_minutes", 10)
+    assert tracker.pending["first_retry_minutes"] == 10
+    assert await tracker.receive(rc, dt_util.utcnow()) is None
+    assert tracker.pending is not None

@@ -213,10 +213,52 @@ async def test_core(tmp_path):
         await control("number", "bump_mg", "set_value", value=74)
         assert entry.runtime_data.remote.pending["bump_mg"] == 74
         assert entry.runtime_data.remote.pending["wake_on_bump"] == 0
+        assert state("number", "offline_minutes").state == "unavailable"
+        rc.extend([2, 15, 120])
+        data["trail"] = [
+            [1709164800, 12345678, -98765432],
+            [1709164860, 12345679, -98765433],
+        ]
+        routes = []
+
+        @core.callback
+        def route(event):
+            routes.append(event.data)
+
+        hass.bus.async_listen("espnetlink_offline_route", route)
+        response = await client.post(path, json=data)
+        assert response.status == 200
+        assert (await response.read()).startswith(b"ET4:")
+        assert float(state("number", "offline_minutes").state) == 2
+        await control("number", "offline_minutes", "set_value", value=3)
+        response = await client.post(path, json=data)
+        message, signature = (await response.read()).rsplit(b":", 1)
+        assert message.endswith(b",3,15,120")
+        key.verify(
+            utils.encode_dss_signature(
+                int(signature[:64], 16), int(signature[64:], 16)
+            ),
+            message,
+            ec.ECDSA(hashes.SHA256()),
+        )
+        rc[2:] = [int(v) for v in message.split(b":")[-1].split(b",")]
+        del data["trail"]
+        assert (await client.post(path, json=data)).status == 204
+        await hass.async_block_till_done()
+        assert len(routes) == 1
+        assert routes[0]["points"][0] == dict(
+            timestamp="2024-02-29T00:00:00+00:00",
+            latitude=12.345678,
+            longitude=-98.765432,
+        )
+        assert state("binary_sensor", "pending").state == "off"
+        assert state("sensor", "trail").state == "2"
+        assert state("device_tracker", "location").attributes["longitude"] == -45
         data["status"]["device_id"] = "ffffffffffff"
         assert (await client.post(path, json=data)).status == 403
         assert await hass.config_entries.async_reload(entry.entry_id)
         assert state("device_tracker", "location").attributes["longitude"] == -45
+        assert state("sensor", "trail").attributes["points"] == routes[0]["points"]
         assert await hass.config_entries.async_unload(entry.entry_id)
         assert hook not in hass.data["webhook"]
     await hass.async_stop(force=True)

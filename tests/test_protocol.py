@@ -158,3 +158,22 @@ def test_changed_report_before_full_snapshot():
 def test_reject_explicit_wrong_type(kind):
     with pytest.raises(WrongDevice):
         ingest(push(device_type=kind))
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [],
+        None,
+        [[1709164800, 0, 0]] * 33,
+        [[0, 1, 1]],
+        [[1709164800, True, 1]],
+        [[1709164800, 90000001, 0]],
+        [[1709164800, 1, 1], [1709164799, 1, 1]],
+    ],
+)
+def test_bad_history(rows):
+    with pytest.raises(ValueError):
+        parse_report(
+            {"schema": 1, "status": {"device_id": DEVICE}, "trail": rows}, DEVICE, 300
+        )

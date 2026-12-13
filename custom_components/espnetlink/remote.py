@@ -1,4 +1,4 @@
-"""Per-entry signing key and durable desired state for the ET3 protocol."""
+"""Per-entry signing key and durable desired state for ET3 and ET4."""
 
 import asyncio
 import re
@@ -30,7 +30,11 @@ FIELDS = (
     "hold",
     "metric",
 )
+OFFLINE = ("offline_minutes", "first_retry_minutes", "max_retry_minutes")
 LIMITS = {
+    "offline_minutes": (1, 30),
+    "first_retry_minutes": (5, 1440),
+    "max_retry_minutes": (5, 1440),
     "revision": (0, 2**32 - 1),
     "base": (0, 3),
     "automatic_sleep": (0, 1),
@@ -52,10 +56,13 @@ LIMITS = {
 
 
 def valid(p):
-    for field in FIELDS:
+    extended = any(k in p for k in OFFLINE)
+    for field in FIELDS + OFFLINE if extended else FIELDS:
         lo, hi = LIMITS[field]
         if type(p.get(field)) is not int or not lo <= p[field] <= hi:
             return False
+    if extended and p["first_retry_minutes"] > p["max_retry_minutes"]:
+        return False
     return (
         p["moving_seconds"] >= p["medium_seconds"] >= p["high_seconds"]
         and 3 + p["metric"] < p["medium_speed"] < p["high_speed"]
@@ -66,11 +73,16 @@ def valid(p):
 
 def observation(rc, key_id):
     """A malformed or unpaired extension cannot request a signed reply."""
-    if not isinstance(rc, list) or len(rc) != len(FIELDS) + 2 or rc[0] != key_id:
+    if (
+        not isinstance(rc, list)
+        or len(rc) not in (len(FIELDS) + 2, len(FIELDS) + len(OFFLINE) + 2)
+        or rc[0] != key_id
+    ):
         return None
     if not isinstance(rc[1], str) or not re.fullmatch("[0-9a-f]{32}", rc[1]):
         return None
-    policy = dict(zip(FIELDS, rc[2:], strict=True))
+    fields = FIELDS if len(rc) == len(FIELDS) + 2 else FIELDS + OFFLINE
+    policy = dict(zip(fields, rc[2:], strict=True))
     return policy if valid(policy) and not policy["hold"] else None
 
 
@@ -98,14 +110,19 @@ def change(policy, key, value, now, duration):
                 )
     elif key == "hold":
         p["hold"] = 1
-    elif key in FIELDS[2:12]:
+    elif key in FIELDS[2:12] or (key in OFFLINE and key in p):
         if not isinstance(value, (int, float)) or not float(value).is_integer():
             raise HomeAssistantError("Enter a whole number")
-        p.update(base=0)
+        if key not in OFFLINE:
+            p.update(base=0)
         p[key] = int(value)
     else:
         raise HomeAssistantError("Unsupported tracker setting")
     if not valid(p):
+        if key in OFFLINE:
+            raise HomeAssistantError(
+                "Choose a valid retry range with first retry no greater than maximum"
+            )
         raise HomeAssistantError(
             "Check the speed thresholds and use equal or shorter intervals at higher speeds"
         )
@@ -192,8 +209,11 @@ class Remote:
             await self.save(pending=p, sequence=p["revision"], custom=custom)
 
     def sign(self, nonce, p):
-        values = ",".join(str(p[k]) for k in FIELDS)
-        message = f"ET3:{self.device}:{nonce}:{values}".encode("ascii")
+        extended = "offline_minutes" in p
+        fields = FIELDS + OFFLINE if extended else FIELDS
+        version = "ET4" if extended else "ET3"
+        values = ",".join(str(p[k]) for k in fields)
+        message = f"{version}:{self.device}:{nonce}:{values}".encode("ascii")
         der = self.key.sign(message, ec.ECDSA(hashes.SHA256()))
         r, s = utils.decode_dss_signature(der)
         return message + b":" + f"{r:064x}{s:064x}".encode("ascii")
@@ -205,6 +225,13 @@ class Remote:
             if not p or not self.pending:
                 return None
             target = self.pending.copy()
+            if "offline_minutes" in p and "offline_minutes" not in target:
+                # A beta 3 request may still be queued at firmware upgrade.
+                target.update({k: p[k] for k in OFFLINE})
+                await self.save(pending=target)
+            elif "offline_minutes" in target and "offline_minutes" not in p:
+                # Never silently acknowledge a partial policy after downgrade.
+                return None
             if target["revision"] == p["revision"]:
                 # Hold is consumed once. The device may have already reverted
                 # an expired override before delivering the acknowledgement.

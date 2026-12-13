@@ -2,7 +2,7 @@
 
 import math
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 DOMAIN = "espnetlink"
 BANDS = ["parked", "stopping", "moving", "driving", "high_speed"]
@@ -24,6 +24,33 @@ def number(value, low, high):
     return value
 
 
+def parse_trail(rows):
+    """Decode compact GPS history independently of the current fix."""
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 32:
+        raise ValueError
+    points = []
+    last = 0
+    for row in rows:
+        if (
+            not isinstance(row, list)
+            or len(row) != 3
+            or any(type(n) is not int for n in row)
+        ):
+            raise ValueError
+        stamp, lat, lon = row
+        if not 1577836800 <= stamp < 4102444800 or stamp <= last:
+            raise ValueError
+        last = stamp
+        points.append(
+            {
+                "timestamp": datetime.fromtimestamp(stamp, UTC).isoformat(),
+                "latitude": number(lat, -90000000, 90000000) / 1e6,
+                "longitude": number(lon, -180000000, 180000000) / 1e6,
+            }
+        )
+    return points
+
+
 def parse_report(payload, device_id, fallback):
     if (
         not isinstance(payload, dict)
@@ -41,6 +68,8 @@ def parse_report(payload, device_id, fallback):
     ):
         raise WrongDevice
     report = {"report_interval_s": fallback}
+    if "trail" in payload:
+        report["trail"] = parse_trail(payload["trail"])
     tracking = (
         "tracking_state",
         "wake_reason",
@@ -90,6 +119,8 @@ def parse_report(payload, device_id, fallback):
 def merge(previous, report, now):
     """Keep the last fix, never carry forward a stale driving speed."""
     data = dict(report)
+    if "trail" not in report and "trail" in previous:
+        data["trail"] = previous["trail"]
     data["last_seen"] = now.isoformat()
     data["gps_fix"] = "latitude" in report
     if data["gps_fix"]:
