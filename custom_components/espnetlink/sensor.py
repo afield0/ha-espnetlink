@@ -1,0 +1,64 @@
+"""Vehicle state, GPS observations and reporting deadlines."""
+
+from datetime import datetime
+
+from homeassistant.components.sensor import SensorDeviceClass as Class
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.const import DEGREE, UnitOfLength, UnitOfSpeed, UnitOfTime
+
+from .entity import VehicleEntity
+from .protocol import BANDS, LINKS, WAKES, expected
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    async_add_entities(
+        [
+            Reading(entry.runtime_data, *spec)
+            for spec in (
+                ("tracking_state", "Vehicle state", Class.ENUM, None, BANDS),
+                ("wake_reason", "Wake reason", Class.ENUM, None, WAKES),
+                ("link", "Reporting status", Class.ENUM, None, LINKS),
+                (
+                    "report_interval_s",
+                    "Reporting interval",
+                    Class.DURATION,
+                    UnitOfTime.SECONDS,
+                ),
+                ("speed", "Speed", Class.SPEED, UnitOfSpeed.METERS_PER_SECOND),
+                ("heading", "Heading", None, DEGREE),
+                ("accuracy", "GPS accuracy", Class.DISTANCE, UnitOfLength.METERS),
+                ("altitude", "Altitude", Class.DISTANCE, UnitOfLength.METERS),
+                ("last_seen", "Last seen", Class.TIMESTAMP),
+                ("last_fix", "Last GPS fix", Class.TIMESTAMP),
+                ("next_report", "Next expected report", Class.TIMESTAMP),
+                ("trip_started", "Trip started", Class.TIMESTAMP),
+                (
+                    "last_trip_s",
+                    "Last observed trip duration",
+                    Class.DURATION,
+                    UnitOfTime.SECONDS,
+                ),
+                ("parked_since", "Parked since", Class.TIMESTAMP),
+            )
+        ]
+    )
+
+
+class Reading(VehicleEntity, SensorEntity):
+    def __init__(self, vehicle, key, name, device_class, unit=None, options=None):
+        super().__init__(vehicle, key, name)
+        self._attr_device_class = device_class
+        self._attr_native_unit_of_measurement = unit
+        self._attr_options = options
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data
+        if self.key == "link":
+            return self.coordinator.link
+        if self.key == "next_report":
+            return expected(data)
+        value = data.get(self.key)
+        if self.device_class == Class.TIMESTAMP and value:
+            return datetime.fromisoformat(value)
+        return value

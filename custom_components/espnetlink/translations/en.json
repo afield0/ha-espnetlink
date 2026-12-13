@@ -1,0 +1,26 @@
+{
+  "title": "ESPNetLink Tracker",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a vehicle",
+        "description": "Enter the device_id from the ESPNetLink /api/info response. No connection to the vehicle is needed.",
+        "data": {"name":"Vehicle name","device_id":"Device ID (12 hex digits)"}
+      },
+      "confirm": {
+        "title":"Set up reporting",
+        "description":"Append this secret path to your external HTTPS origin and save the URL for the device. Submit this form before sending reports. The fallback applies only when the firmware omits adaptive tracking.\n\n`{path}`",
+        "data":{"fallback":"Fixed interval fallback (seconds)","grace":"Extra time before overdue (seconds)"}
+      }
+    },
+    "error":{"invalid_device":"Enter exactly 12 hexadecimal digits.","invalid_name":"Enter a vehicle name."},
+    "abort":{"already_configured":"This device is already configured."}
+  },
+  "options":{
+    "step":{"init":{
+      "title":"Reporting settings",
+      "description":"Secret webhook path for this vehicle\n\n`{path}`",
+      "data":{"fallback":"Fixed interval fallback (seconds)","grace":"Extra time before overdue (seconds)"}
+    }}
+  }
+}
