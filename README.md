@@ -1,6 +1,6 @@
 # ESPNetLink Tracker
 
-A standalone Home Assistant custom integration for vehicles that report over LTE. Each tracker pushes GPS and vehicle status to its own Home Assistant webhook. The integration never contacts the vehicle, manages its firmware, or needs access to its local network.
+A standalone Home Assistant custom integration for vehicles that report over LTE. Each tracker pushes GPS and vehicle status to its own Home Assistant webhook. The tracker initiates each connection. Home Assistant can return signed settings in the response without access to the vehicle’s local network.
 
 Pair this integration with the [ESPNetLink vehicle tracking firmware](https://github.com/afield0/espnetlink-fw). The integration has received live LTE reports from [tracker beta 1](https://github.com/afield0/espnetlink-fw/releases/tag/v1.23.1-tracker-beta.1). Each vehicle has its own webhook and device ID. No WiCAN installation, MQTT broker or VPN is required.
 
@@ -13,7 +13,7 @@ Pair this integration with the [ESPNetLink vehicle tracking firmware](https://gi
 | Accelerometer wake threshold | Trigger an [automation](#automations) on a motion wake, even before the first GPS fix. |
 | HTTPS webhook with optional gzip and client certificates | Accept full or changed reports. If using mutual TLS, validate the client certificate at the HTTPS endpoint. |
 
-Change the wake threshold and reporting schedule on the device. The integration uses the interval in each report to calculate the next deadline. Changing the grace period in Home Assistant only changes when a report is considered overdue.
+Change the wake threshold and reporting schedule on the device or use [remote settings](#remote-settings). The integration uses the interval in each report to calculate the next deadline. Changing the grace period in Home Assistant only changes when a report is considered overdue.
 
 ## What appears in Home Assistant
 
@@ -42,6 +42,33 @@ Expected sleep is inferred. A maintenance hold or failed sleep attempt can leave
 6. Keep the previous integration until the new one has been verified. To roll back, restore the old device URL and settings, verify the old last-seen entity updates, then remove the new entry. Removing and recreating an entry generates a new webhook secret.
 
 The webhook accepts external POST requests. Keep the endpoint behind HTTPS and restrict access at your edge. Webhook secrets are stored in Home Assistant config entries. The last observation, including coordinates, is cached in private Home Assistant storage and restored after restart. Removing the entry clears that cache. Recorder history and backups have their own retention policies.
+
+## Remote settings
+
+Tracker beta 3 adds optional signed controls over the same HTTPS webhook. Older firmware and unpaired devices continue to send telemetry with controls unavailable.
+
+1. After upgrading the integration, open **Settings → Devices & services → ESPNetLink Tracker → Configure** for the vehicle. Copy its 130-character public key.
+2. On the beta 3 device, enable Vehicle Tracking and paste the key into **Settings → Vehicle Tracking → HA public key** over a trusted local connection. Keep the existing HTTPS URL, client certificate and webhook settings. Submit and reboot once.
+3. Wait for the first paired report. Try a small change. **Configuration pending** stays on until a report confirms the requested revision and policy. Check **Reported tracking mode**, **Applied revision** and **Last configuration applied**. That timestamp records receipt of the acknowledgement.
+
+The controls show requested settings. HA saves pending changes across reloads and restarts and sends the latest policy in the next check-in response. An update prompts a follow-up report before automatic sleep. A sleeping or disconnected tracker cannot respond immediately, even for Recovery. Keep an eye on **Last seen**.
+
+| Tracking mode | Parked | Moving / medium / high | Automatic sleep |
+| --- | --- | --- | --- |
+| Custom | User setting | User settings | User setting |
+| Normal | 30 min | 60 / 30 / 15 s | On |
+| Battery saver | 6 h | 60 / 60 / 60 s | On |
+| Armed | 15 min | 15 / 15 / 15 s | On |
+| Recovery | 15 s | 5 / 5 / 5 s | Off |
+| Maintenance | 60 s | 60 / 60 / 60 s | Off |
+
+Normal, Battery saver and Armed enable bump wake and preserve sensitivity, stationary timeout and speed thresholds. Edit a switch or tracking number to customize the base policy. Set higher-speed intervals equal to or shorter than lower-speed intervals. Thresholds use the device’s speed units. Re-select Custom to restore the last custom settings when available.
+
+Recovery lasts four hours by default. Set **Recovery duration** to 1–1440 minutes before requesting it. Maintenance lasts 30 minutes. Both expire relative to request time, including time spent offline. They override the base policy until expiry or selection of a base mode. The separate **Stay awake for 30 minutes** button starts on delivery and leaves reporting intervals unchanged. A reboot clears this one-shot hold. Frequent reporting and extended awake time increase cellular usage and battery drain.
+
+The integration stores a per-vehicle signing key and pending policy in private HA storage. Protect backups. Only copy the public key to the tracker. Removing the entry deletes the key and pending state. Recreating it requires pairing again. Once applied, the signed policy takes precedence over the corresponding local fields. Clear the device public key and reboot to return to local settings. Pairing again with the same key may restore the previous policy.
+
+The [firmware protocol](https://github.com/afield0/espnetlink-fw/blob/main/components/ha_webhooks/REMOTE.md) signs responses for a specific device and check-in. Keep HTTPS and client authentication at the edge to protect incoming reports and acknowledgements. The controls cannot change network settings, credentials or firmware.
 
 ## Automations
 

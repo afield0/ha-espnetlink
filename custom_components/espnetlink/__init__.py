@@ -16,7 +16,17 @@ from homeassistant.util import dt as dt_util
 
 from .protocol import DOMAIN, WrongDevice, connectivity, expected, merge, parse_report
 
-PLATFORMS = [Platform.DEVICE_TRACKER, Platform.SENSOR, Platform.BINARY_SENSOR]
+from .remote import Remote, key_store
+
+PLATFORMS = [
+    Platform.DEVICE_TRACKER,
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.NUMBER,
+    Platform.SWITCH,
+    Platform.SELECT,
+    Platform.BUTTON,
+]
 MAX_BODY = 65536
 
 
@@ -32,6 +42,7 @@ class Vehicle(DataUpdateCoordinator):
             hass, logging.getLogger(__name__), name=DOMAIN, config_entry=entry
         )
         self.store = storage(hass, entry)
+        self.remote = Remote(hass, entry)
         self.cancel_deadline = None
         self.active = True
 
@@ -75,8 +86,9 @@ class Vehicle(DataUpdateCoordinator):
                     return web.Response(status=413)
                 body.extend(chunk)
             entry = self.config_entry
+            payload = json.loads(body)
             report = parse_report(
-                json.loads(body),
+                payload,
                 entry.data["device_id"],
                 entry.options.get("fallback", 300),
             )
@@ -92,7 +104,14 @@ class Vehicle(DataUpdateCoordinator):
             return web.Response(status=400)
         if not self.active:
             return web.Response(status=503)
-        data, wake = merge(self.data, report, dt_util.utcnow())
+        now = dt_util.utcnow()
+        reply = await self.remote.receive(payload["status"].get("rc"), now)
+        if not self.active:
+            return web.Response(status=503)
+        data, wake = merge(self.data, report, now)
+        if self.remote.reported:
+            data["remote_policy"] = self.remote.reported
+            data["key_id"] = self.remote.key_id
         self.async_set_updated_data(data)
         self.schedule()
         self.store.async_delay_save(lambda: data, 2)
@@ -100,12 +119,21 @@ class Vehicle(DataUpdateCoordinator):
             hass.bus.async_fire(
                 f"{DOMAIN}_wake", {"device_id": entry.data["device_id"], "reason": wake}
             )
+        if reply:
+            return web.Response(
+                body=reply,
+                content_type="text/plain",
+                headers={"Cache-Control": "no-store"},
+            )
         return web.Response(status=204)
 
 
 async def async_setup_entry(hass, entry):
     vehicle = Vehicle(hass, entry)
     vehicle.data = await vehicle.store.async_load() or {}
+    await vehicle.remote.load()
+    if vehicle.data.get("key_id") == vehicle.remote.key_id:
+        vehicle.remote.reported = vehicle.data.get("remote_policy")
     entry.runtime_data = vehicle
     hook = entry.data["webhook_id"]
     webhook.async_register(
@@ -140,3 +168,4 @@ async def async_unload_entry(hass, entry):
 
 async def async_remove_entry(hass, entry):
     await storage(hass, entry).async_remove()
+    await key_store(hass, entry).async_remove()

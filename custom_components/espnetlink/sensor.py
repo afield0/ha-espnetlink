@@ -7,6 +7,7 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.const import DEGREE, UnitOfLength, UnitOfSpeed, UnitOfTime
 
 from .entity import VehicleEntity
+from .remote import MODES
 from .protocol import BANDS, LINKS, WAKES, expected
 
 
@@ -15,6 +16,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
         [
             Reading(entry.runtime_data, *spec)
             for spec in (
+                ("applied", "Last configuration applied", Class.TIMESTAMP),
+                ("reported_mode", "Reported tracking mode", Class.ENUM, None, MODES),
+                ("revision", "Applied revision", None),
                 ("tracking_state", "Vehicle state", Class.ENUM, None, BANDS),
                 ("wake_reason", "Wake reason", Class.ENUM, None, WAKES),
                 ("link", "Reporting status", Class.ENUM, None, LINKS),
@@ -54,6 +58,15 @@ class Reading(VehicleEntity, SensorEntity):
     @property
     def native_value(self):
         data = self.coordinator.data
+        remote = self.coordinator.remote
+        if self.key == "applied":
+            applied = remote.state.get("applied")
+            return datetime.fromisoformat(applied) if applied else None
+        if self.key == "reported_mode":
+            p = remote.reported
+            return MODES[p["temporary"] or p["base"]] if p else None
+        if self.key == "revision":
+            return remote.reported["revision"] if remote.reported else None
         if self.key == "link":
             return self.coordinator.link
         if self.key == "next_report":
