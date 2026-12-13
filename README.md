@@ -2,7 +2,18 @@
 
 A standalone Home Assistant custom integration for vehicles that report over LTE. Each tracker pushes GPS and vehicle status to its own Home Assistant webhook. The integration never contacts the vehicle, manages its firmware, or needs access to its local network.
 
-Designed for [ESPNetLink vehicle tracking beta 1](https://github.com/afield0/espnetlink-fw/releases/tag/v1.23.1-tracker-beta.1). Tested with synthetic schema 1 reports on Home Assistant Core 2026.2.3. Hardware validation of this integration is pending.
+Pair this integration with the [ESPNetLink vehicle tracking firmware](https://github.com/afield0/espnetlink-fw). The integration has received live LTE reports from [tracker beta 1](https://github.com/afield0/espnetlink-fw/releases/tag/v1.23.1-tracker-beta.1). Each vehicle has its own webhook and device ID. No WiCAN installation, MQTT broker or VPN is required.
+
+## How the two projects work together
+
+| [Firmware settings](https://github.com/afield0/espnetlink-fw#27-power--sleep) | Home Assistant |
+| --- | --- |
+| GPS speed bands and reporting intervals | See the current interval, speed and vehicle state. Graph speed history and map the device tracker. |
+| Quiet period, parked timer and automatic sleep | Track parking time and the next expected report. Set a grace period for late reports. |
+| Accelerometer wake threshold | Trigger an [automation](#automations) on a motion wake, even before the first GPS fix. |
+| HTTPS webhook with optional gzip and client certificates | Accept full or changed reports. If using mutual TLS, validate the client certificate at the HTTPS endpoint. |
+
+Change the wake threshold and reporting schedule on the device. The integration uses the interval in each report to calculate the next deadline. Changing the grace period in Home Assistant only changes when a report is considered overdue.
 
 ## What appears in Home Assistant
 
