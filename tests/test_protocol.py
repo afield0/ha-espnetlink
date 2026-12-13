@@ -143,3 +143,18 @@ def test_trip_excludes_quiet_window():
     assert "trip_started" not in parked
     next_parked, _ = ingest(push(), parked, 2190)
     assert next_parked["parked_since"] == parked["parked_since"]
+
+
+def test_changed_report_before_full_snapshot():
+    packet = push()
+    del packet["status"]["device_type"]
+    assert ingest(packet)[0]["tracking_state"] == "parked"
+    del packet["status"]["device_id"]
+    with pytest.raises(WrongDevice):
+        ingest(packet)
+
+
+@pytest.mark.parametrize("kind", ["wican", None, ""])
+def test_reject_explicit_wrong_type(kind):
+    with pytest.raises(WrongDevice):
+        ingest(push(device_type=kind))

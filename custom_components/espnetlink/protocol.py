@@ -34,9 +34,10 @@ def parse_report(payload, device_id, fallback):
     status = payload.get("status")
     if not isinstance(status, dict):
         raise ValueError
-    if (
-        status.get("device_id") != device_id
-        or status.get("device_type") != "espnetlink"
+    # Firmware beta 1 always overlays device_id but omits an unchanged
+    # device_type after the initial snapshot, even if that snapshot was lost.
+    if status.get("device_id") != device_id or (
+        "device_type" in status and status["device_type"] != "espnetlink"
     ):
         raise WrongDevice
     report = {"report_interval_s": fallback}

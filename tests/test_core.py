@@ -112,6 +112,7 @@ async def test_core(tmp_path):
             assert state("binary_sensor", "overdue").state == "on"
             assert state("sensor", "link").state == "overdue"
         del data["gps"]
+        del data["status"]["device_type"]
         assert (await client.post(path, json=data)).status == 204
         assert state("sensor", "speed").state == "unknown"
         assert state("binary_sensor", "overdue").state == "off"
