@@ -81,7 +81,8 @@ class TrackerOptions(config_entries.OptionsFlow):
             description_placeholders={
                 "path": webhook.async_generate_path(
                     self.config_entry.data["webhook_id"]
-                )
+                ),
+                "public_key": self.config_entry.runtime_data.remote.public,
             },
             data_schema=vol.Schema(timing(self.config_entry.options)),
         )
